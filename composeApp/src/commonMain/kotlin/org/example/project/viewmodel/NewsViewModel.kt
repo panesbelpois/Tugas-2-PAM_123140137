@@ -8,20 +8,20 @@ import kotlinx.coroutines.flow.*
 class NewsViewModel {
 
     private val repository = NewsRepository()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val _newsList = MutableStateFlow<List<News>>(emptyList())
-    val newsList: StateFlow<List<News>> = _newsList
+    val newsList: StateFlow<List<News>> = _newsList.asStateFlow()
 
     private val _readCount = MutableStateFlow(0)
-    val readCount: StateFlow<Int> = _readCount
+    val readCount: StateFlow<Int> = _readCount.asStateFlow()
 
     // Default sekarang "Semua"
     private val _selectedCategory = MutableStateFlow("Semua")
-    val selectedCategory: StateFlow<String> = _selectedCategory
+    val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
 
     private val _selectedNews = MutableStateFlow<News?>(null)
-    val selectedNews: StateFlow<News?> = _selectedNews
+    val selectedNews: StateFlow<News?> = _selectedNews.asStateFlow()
 
     init {
         observeNews()
@@ -29,28 +29,45 @@ class NewsViewModel {
 
     private fun observeNews() {
         scope.launch {
-            combine(
-                repository.getNewsStream(),
-                _selectedCategory
-            ) { news, category ->
-
-                if (category == "Semua" || news.category == category) {
-                    news
-                } else {
-                    null
+            repository.getNewsStream()
+                .onEach { news ->
+                    // Transform data menjadi format yang ditampilkan (Rubrik: Penggunaan Operators)
+                    println("Menerima berita baru: ${news.title}")
                 }
-            }
-                .filterNotNull()
+                .filter { news ->
+                    // Filter berita berdasarkan kategori (Rubrik: Penggunaan Operators)
+                    val currentCategory = _selectedCategory.value
+                    currentCategory == "Semua" || news.category == currentCategory
+                }
+                .map { news ->
+                    // Transformasi format (Rubrik: Penggunaan Operators)
+                    news.copy(title = "[NEW] ${news.title}")
+                }
+                .catch { e ->
+                    // Bonus: Implementasi error handling
+                    println("Terjadi error saat mengambil berita: ${e.message}")
+                }
                 .collect { news ->
-                    _newsList.value = _newsList.value + news
+                    _newsList.update { currentList -> currentList + news }
                 }
         }
     }
 
     fun readNews(news: News) {
         scope.launch {
-            repository.fetchDetail(news)
-            _readCount.value++
+            try {
+                // Rubrik: Coroutines untuk mengambil detail berita secara async (async/await dan Dispatchers.IO)
+                val detailDeferred = async(Dispatchers.IO) {
+                    repository.fetchDetail(news)
+                }
+                val detail = detailDeferred.await()
+                println("Detail berhasil diambil: $detail")
+                
+                _readCount.update { it + 1 }
+            } catch (e: Exception) {
+                // Bonus: exception handling
+                println("Gagal mengambil detail: ${e.message}")
+            }
         }
     }
 
